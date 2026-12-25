@@ -75,6 +75,19 @@ def test_adaptive_config_and_training_roi() -> None:
     assert recs["zh_chat"].training_roi.worth_training is True
 
 
+def test_grade_strips_think_blocks_and_handles_boxed_commas() -> None:
+    from specbench.verify import grade_output
+    from specbench.workloads import WorkloadSample
+
+    num_sample = WorkloadSample("n1", "long_thinking", "q", expected_answer="1480", grader="numeric")
+    assert grade_output(num_sample, "<think>intermediate 999</think>\nFinal: \\boxed{1,480}") is True
+    assert grade_output(num_sample, "<think>unclosed 1480") is False
+
+    str_sample = WorkloadSample("s1", "zh_chat", "q", expected_answer="西游记", grader="contains")
+    assert grade_output(str_sample, "<think>可能是西游记</think>\n红楼梦") is False
+    assert grade_output(str_sample, "<think>思考中</think>\n《西游记》") is True
+
+
 def test_cli_export_and_mock_bench(tmp_path: Path) -> None:
     out = tmp_path / "workloads.jsonl"
     assert cli_main(["export-workloads", "--out", str(out)]) == 0
