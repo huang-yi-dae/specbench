@@ -42,28 +42,54 @@ class WorkloadRecommendation:
     training_roi: DraftTrainingROI
 
 
+_DEFAULT_PROJECTED_DEDICATED_TAU = {
+    "zh_chat": 2.8,
+    "long_thinking": 3.4,
+    "code_agent": 4.0,
+}
+
+
 def evaluate_draft_training_roi(
     summary: BenchSummary,
     *,
-    projected_dedicated_tau: float = 3.5,
+    projected_dedicated_tau: float | None = None,
     draft_step_overhead_ratio: float = 0.22,
     training_gpu_hours: float = 24.0,
     daily_serving_gpu_hours: float = 48.0,
     max_payback_days: float = 7.0,
 ) -> DraftTrainingROI:
-    """Compute break-even payback period for training a dedicated SpecForge draft."""
-    cur_speedup = max(1.0, summary.speedup)
-    proj_speedup = max(cur_speedup, projected_dedicated_tau / (1.0 + draft_step_overhead_ratio))
-    # Fractional GPU-time saved when upgrading from current speedup to projected speedup
-    saved_fraction = max(0.0, (1.0 / cur_speedup) - (1.0 / proj_speedup)) * cur_speedup
+    """Compute break-even payback period for training a dedicated SpecForge draft.
+
+    Uses decode-phase TPOT speedup (separating TTFT from decode) so short-output
+    workloads are not overestimated by mixing E2E and pure-decode speedups.
+    ``daily_serving_gpu_hours`` is the current daily serving GPU-hours under the
+    generic draft.
+    """
+    target_tau = (
+        projected_dedicated_tau
+        if projected_dedicated_tau is not None
+        else _DEFAULT_PROJECTED_DEDICATED_TAU.get(summary.category, 3.0)
+    )
+    decode_cur_speedup = (
+        summary.baseline_avg_tpot_ms / summary.spec_avg_tpot_ms
+        if summary.spec_avg_tpot_ms > 0
+        else max(1.0, summary.speedup)
+    )
+    decode_cur_speedup = max(1.0, decode_cur_speedup)
+    proj_speedup = max(
+        decode_cur_speedup, target_tau / (1.0 + draft_step_overhead_ratio)
+    )
+    # Fractional reduction in daily decode serving GPU-hours: 1 - cur / proj
+    saved_fraction = max(0.0, 1.0 - (decode_cur_speedup / proj_speedup))
     daily_saved = daily_serving_gpu_hours * saved_fraction
     payback = training_gpu_hours / daily_saved if daily_saved > 1e-6 else float("inf")
-    worth = payback <= max_payback_days and (proj_speedup - cur_speedup) >= 0.25
+    worth = payback <= max_payback_days and (proj_speedup - decode_cur_speedup) >= 0.25
 
     if worth:
         rationale = (
             f"Generic draft underperforms on {summary.category} (tau={summary.mean_accepted_length:.2f}, "
-            f"speedup={cur_speedup:.2f}x); dedicated SpecForge draft pays back in {payback:.1f} days."
+            f"decode_speedup={decode_cur_speedup:.2f}x -> proj={proj_speedup:.2f}x); "
+            f"dedicated SpecForge draft pays back in {payback:.1f} days."
         )
     elif summary.mean_accepted_length >= 3.2:
         rationale = (
@@ -78,7 +104,7 @@ def evaluate_draft_training_roi(
 
     return DraftTrainingROI(
         category=summary.category,
-        current_speedup=cur_speedup,
+        current_speedup=decode_cur_speedup,
         projected_speedup=proj_speedup,
         training_gpu_hours=training_gpu_hours,
         daily_serving_gpu_hours=daily_serving_gpu_hours,
@@ -112,7 +138,7 @@ def recommend_adaptive_config(
                 enable_spec=True,
                 speculative_num_steps=3,
                 speculative_eagle_topk=2,
-                speculative_num_draft_tokens=4,
+                speculative_num_draft_tokens=6,
             )
         elif tau < 3.3:
             cfg = AdaptiveSpecConfig(
