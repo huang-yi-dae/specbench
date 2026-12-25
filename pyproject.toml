@@ -10,10 +10,14 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "Apache-2.0" }
 authors = [
-    { name = "AIHT 2027 Track 2.2 Participant" }
+    { name = "huang-yi-dae" }
 ]
 keywords = ["llm", "sglang", "specforge", "speculative-decoding", "benchmark", "adaptive"]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/huang-yi-dae/specbench"
+Repository = "https://github.com/huang-yi-dae/specbench"
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]

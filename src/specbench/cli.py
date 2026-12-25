@@ -65,7 +65,7 @@ def _cmd_bench(args: argparse.Namespace) -> int:
     print("\nROI Notes:")
     for rec in recs:
         print(f"  - [{rec.category}] {rec.training_roi.rationale}")
-    return 0
+    return 0 if inv.invariant else 1
 
 
 def build_parser() -> argparse.ArgumentParser:

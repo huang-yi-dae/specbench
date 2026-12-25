@@ -21,7 +21,7 @@ class EvalRunResult:
     output_text: str
     output_tokens: int
     e2e_latency_ms: float
-    ttft_ms: float
+    ttft_ms: Optional[float]
     tpot_ms: float
     mean_accepted_length: Optional[float] = None  # None when spec_enabled=False
     draft_verify_steps: Optional[int] = None
@@ -70,19 +70,20 @@ class SGLangSpecRunner:
         meta = body.get("meta_info", {})
         out_text = str(body.get("text", ""))
         out_tokens = max(1, int(meta.get("completion_tokens", 1)))
-        e2e = max(0.1, t1 - t0)
-        ttft = float(meta.get("time_to_first_token_ms", e2e * 0.15))
-        tpot = max(0.01, (e2e - ttft) / max(1, out_tokens - 1))
-        accept_len = (
-            float(meta["spec_accept_length"])
-            if spec_enabled and meta.get("spec_accept_length") is not None
-            else None
+        e2e = (
+            float(meta["e2e_latency"]) * 1000.0
+            if meta.get("e2e_latency") is not None
+            else max(0.1, t1 - t0)
         )
-        verify_steps = (
-            int(meta["spec_verify_ct"])
-            if spec_enabled and meta.get("spec_verify_ct") is not None
-            else None
-        )
+        # Non-streaming /generate does not expose TTFT; use streaming mode for real TTFT.
+        ttft: Optional[float] = None
+        tpot = max(0.01, e2e / out_tokens)
+        raw_accept = meta.get("spec_accept_length")
+        raw_verify = meta.get("spec_verify_ct")
+        accept_val = float(raw_accept) if raw_accept is not None else 0.0
+        verify_val = int(raw_verify) if raw_verify is not None else 0
+        accept_len = accept_val if (spec_enabled and accept_val > 0.0) else None
+        verify_steps = verify_val if (spec_enabled and verify_val > 0) else None
         return EvalRunResult(
             sample_id=sample.sample_id,
             category=sample.category,

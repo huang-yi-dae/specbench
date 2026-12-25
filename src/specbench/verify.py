@@ -1,4 +1,4 @@
-"""Accuracy invariance verification (speculative decoding ON vs OFF, sgl-eval compatible)."""
+"""Accuracy invariance verification (speculative decoding ON vs OFF)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,17 @@ from specbench.runner import EvalRunResult
 from specbench.workloads import WorkloadSample
 
 _NUM_RE = re.compile(r"-?\d+(?:\.\d+)?")
+_BOXED_RE = re.compile(r"\\boxed\{([^{}]+)\}")
+
+
+def _strip_thinking(text: str) -> str:
+    """Strip reasoning blocks (<think>...</think>) so grading only inspects the final answer."""
+    close_idx = text.rfind("</think>")
+    if close_idx >= 0:
+        return text[close_idx + len("</think>") :].strip()
+    if "<think>" in text:
+        return ""
+    return text.strip()
 
 
 def grade_output(sample: WorkloadSample, output_text: str) -> bool:
@@ -17,17 +28,19 @@ def grade_output(sample: WorkloadSample, output_text: str) -> bool:
     if sample.expected_answer is None:
         return True
     exp = sample.expected_answer.strip()
-    out = output_text.strip()
+    out = _strip_thinking(output_text)
     if sample.grader == "exact":
         return out == exp
     if sample.grader == "contains":
         return exp in out
     if sample.grader == "numeric":
-        nums = _NUM_RE.findall(out)
+        boxed = _BOXED_RE.findall(out)
+        target = boxed[-1] if boxed else out
+        nums = _NUM_RE.findall(target.replace(",", ""))
         if not nums:
             return False
         try:
-            return abs(float(nums[-1]) - float(exp)) < 1e-6
+            return abs(float(nums[-1]) - float(exp.replace(",", ""))) < 1e-6
         except ValueError:
             return False
     raise ValueError(f"Unknown grader '{sample.grader}'")
